@@ -1,0 +1,43 @@
+name: Dependabot auto-deploy trial
+
+# ADR-0020 trial. After a Dependabot update lands on main, start the normal
+# Deploy workflow. Deploy is the same workflow_dispatch path Atlas uses by
+# hand: its publish gate waits for this commit's required CI and refuses to
+# publish if any check has not passed. This workflow adds no new secret and
+# no new deploy path.
+#
+# It does nothing unless the repository variable DEPENDABOT_AUTODEPLOY_ENABLED
+# is "true". Set it to anything else, or delete it, to stop the trial at once.
+# A person's own commits never trigger it.
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.repository }}-dependabot-auto-deploy
+  cancel-in-progress: false
+
+jobs:
+  dispatch:
+    name: Start Deploy for a Dependabot merge
+    if: >-
+      vars.DEPENDABOT_AUTODEPLOY_ENABLED == 'true' &&
+      github.event.head_commit.author.username == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Dispatch Deploy on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          echo "Dependabot merge ${COMMIT} on main; starting Deploy."
+          gh workflow run deploy.yml --repo "$REPO" --ref main
