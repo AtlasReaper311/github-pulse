@@ -16,7 +16,8 @@
  * GET /pulse/workflows      bounded health evidence for three Atlas tools
  */
 
-import { handleMeta } from "./_meta.js";
+import { authenticate } from "./kit/auth.js";
+import { handleMeta } from "./kit/meta.js";
 import { getCommitCountSince, getCommitHeatmapSince } from "./lib/commitHistory.js";
 
 const REPO_NAME_PATTERN = /^[A-Za-z0-9_.-]{1,100}$/;
@@ -98,8 +99,8 @@ export default {
       return new Response(null, { status: 204, headers: cors });
     }
     if (request.method === "POST" && url.pathname.endsWith("/pulse/purge")) {
-      const auth = (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
-      if (!env.PULSE_PURGE_TOKEN || auth !== env.PULSE_PURGE_TOKEN) {
+      const auth = await authenticate(request, env.PULSE_PURGE_TOKEN);
+      if (!auth.ok) {
         return json(401, { error: "unauthorized" }, cors);
       }
       // Purge both the aggregate cache and the heatmap cache so a manual
