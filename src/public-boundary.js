@@ -193,11 +193,16 @@ export default {
     const repoParam = url.searchParams.get("repo");
 
     if (request.method === "POST" && url.pathname.endsWith("/pulse/purge")) {
-      await Promise.all([
-        env.PULSE_CACHE.delete(CACHE_ALL),
-        env.PULSE_CACHE.delete(CACHE_HEATMAP),
-      ]);
-      return worker.fetch(request, env, ctx);
+      // Only clear the wrapper cache once the worker has accepted the
+      // purge token. Deleting first let an unauthenticated caller wipe it.
+      const response = await worker.fetch(request, env, ctx);
+      if (response.ok) {
+        await Promise.all([
+          env.PULSE_CACHE.delete(CACHE_ALL),
+          env.PULSE_CACHE.delete(CACHE_HEATMAP),
+        ]);
+      }
+      return response;
     }
 
     if (request.method === "GET" && isPulse && repoParam) {
