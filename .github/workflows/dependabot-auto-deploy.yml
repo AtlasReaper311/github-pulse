@@ -9,7 +9,7 @@ name: Dependabot auto-deploy trial
 # The dispatch waits first: it holds until every other check on the merged
 # commit has finished, starts Deploy only if all of them passed, and gives up
 # after 30 minutes without deploying. A failed, cancelled or unfinished check
-# means no deploy.
+# writes one entry to atlas-notify's drawer (no text) and fails the run.
 #
 # It does nothing unless the repository variable DEPENDABOT_AUTODEPLOY_ENABLED
 # is "true". Set it to anything else, or delete it, to stop the trial at once.
@@ -38,33 +38,23 @@ jobs:
     permissions:
       actions: write
       checks: read
+      contents: read
     steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+
       - name: Wait for the commit's checks, then dispatch Deploy on main
         env:
           GH_TOKEN: ${{ github.token }}
+          NOTIFY_TOKEN: ${{ secrets.NOTIFY_TOKEN }}
           REPO: ${{ github.repository }}
           COMMIT: ${{ github.sha }}
           OWN_JOB: Start Deploy for a Dependabot merge
-        run: |
-          set -euo pipefail
-          echo "Dependabot merge ${COMMIT} on main; waiting for its checks."
-          deadline=$((SECONDS + 1800))
-          while :; do
-            runs=$(gh api --paginate "repos/${REPO}/commits/${COMMIT}/check-runs?per_page=100" \
-              --jq '.check_runs[] | select(.name != env.OWN_JOB) | [.status, (.conclusion // "")] | @tsv')
-            total=$(printf '%s\n' "$runs" | grep -c . || true)
-            open=$(printf '%s\n' "$runs" | grep -c '^\(queued\|in_progress\|waiting\|pending\)' || true)
-            bad=$(printf '%s\n' "$runs" | grep -c -P '^completed\t(failure|cancelled|timed_out|action_required|startup_failure|stale)' || true)
-            if [ "$bad" -gt 0 ]; then
-              echo "::warning::A check on ${COMMIT} did not pass; not deploying."
-              exit 0
-            fi
-            if [ "$total" -gt 0 ] && [ "$open" -eq 0 ]; then break; fi
-            if [ "$SECONDS" -ge "$deadline" ]; then
-              echo "::warning::Checks on ${COMMIT} had not finished after 30 minutes; not deploying."
-              exit 0
-            fi
-            sleep 30
-          done
-          echo "All checks on ${COMMIT} passed; starting Deploy."
-          gh workflow run deploy.yml --repo "$REPO" --ref main
+        run: node scripts/dependabot-auto-deploy.js
